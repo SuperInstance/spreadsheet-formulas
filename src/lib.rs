@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 pub mod ast;
 pub mod builtins;
 pub mod cellref;
@@ -7,5 +9,5 @@ pub mod range;
 pub mod tokenizer;
 
 pub use ast::Expr;
-pub use evaluator::{Value, DataContext, evaluate};
+pub use evaluator::{evaluate, DataContext, Value};
 pub use parser::Parser;

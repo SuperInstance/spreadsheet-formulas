@@ -1,5 +1,4 @@
 /// AST types for parsed formulas.
-
 use crate::cellref::CellRef;
 use crate::range::Range;
 
