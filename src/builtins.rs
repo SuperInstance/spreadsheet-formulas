@@ -1,5 +1,4 @@
 /// Built-in functions for the SuperInstance Spreadsheet.
-
 use crate::evaluator::Value;
 
 /// Evaluate a built-in function.
@@ -65,21 +64,39 @@ fn builtin_count(args: &[Value]) -> Result<Value, String> {
 
 fn builtin_min(args: &[Value]) -> Result<Value, String> {
     let nums = collect_numbers(args)?;
-    nums.iter().copied().fold(f64::INFINITY, f64::min)
-        .pipe(|v| if nums.is_empty() { Ok(Value::Number(0.0)) } else { Ok(Value::Number(v)) })
+    nums.iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min)
+        .pipe(|v| {
+            if nums.is_empty() {
+                Ok(Value::Number(0.0))
+            } else {
+                Ok(Value::Number(v))
+            }
+        })
 }
 
 fn builtin_max(args: &[Value]) -> Result<Value, String> {
     let nums = collect_numbers(args)?;
-    nums.iter().copied().fold(f64::NEG_INFINITY, f64::max)
-        .pipe(|v| if nums.is_empty() { Ok(Value::Number(0.0)) } else { Ok(Value::Number(v)) })
+    nums.iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max)
+        .pipe(|v| {
+            if nums.is_empty() {
+                Ok(Value::Number(0.0))
+            } else {
+                Ok(Value::Number(v))
+            }
+        })
 }
 
 trait Pipe<T> {
     fn pipe<F: FnOnce(T) -> U, U>(self, f: F) -> U;
 }
 impl<T> Pipe<T> for T {
-    fn pipe<F: FnOnce(T) -> U, U>(self, f: F) -> U { f(self) }
+    fn pipe<F: FnOnce(T) -> U, U>(self, f: F) -> U {
+        f(self)
+    }
 }
 
 fn builtin_abs(args: &[Value]) -> Result<Value, String> {
@@ -124,7 +141,11 @@ fn builtin_log(args: &[Value]) -> Result<Value, String> {
     match &args[0] {
         Value::Number(n) => {
             let base = if args.len() == 2 {
-                if let Value::Number(b) = &args[1] { *b } else { return Err("LOG base must be a number".into()); }
+                if let Value::Number(b) = &args[1] {
+                    *b
+                } else {
+                    return Err("LOG base must be a number".into());
+                }
             } else {
                 std::f64::consts::E
             };
@@ -175,7 +196,9 @@ fn builtin_evolve(args: &[Value]) -> Result<Value, String> {
     // Simple evolutionary simulation: repeatedly select and perturb
     let mut best = nums[0];
     for &n in &nums {
-        if n > best { best = n; }
+        if n > best {
+            best = n;
+        }
     }
     // Simulate generations with slight mutations
     let mut current = best;
@@ -195,7 +218,9 @@ fn builtin_best(args: &[Value]) -> Result<Value, String> {
     if nums.is_empty() {
         return Err("BEST: no data".into());
     }
-    Ok(Value::Number(nums.iter().cloned().fold(f64::NEG_INFINITY, f64::max)))
+    Ok(Value::Number(
+        nums.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+    ))
 }
 
 /// SPECIES(range) — counts unique species (unique values) in the data.
@@ -239,7 +264,8 @@ fn builtin_entropy(args: &[Value]) -> Result<Value, String> {
         let bin = (n * 100.0).round() as i64;
         *counts.entry(bin).or_insert(0) += 1;
     }
-    let entropy: f64 = counts.values()
+    let entropy: f64 = counts
+        .values()
         .map(|&c| {
             let p = c as f64 / total;
             -p * p.log2()
@@ -300,15 +326,15 @@ mod tests {
 
     #[test]
     fn sum_basic() {
-        let result = builtin_sum(&[Value::Number(1.0), Value::Number(2.0), Value::Number(3.0)]).unwrap();
+        let result =
+            builtin_sum(&[Value::Number(1.0), Value::Number(2.0), Value::Number(3.0)]).unwrap();
         assert_eq!(result, Value::Number(6.0));
     }
 
     #[test]
     fn sum_with_array() {
-        let result = builtin_sum(&[Value::Array(vec![
-            Value::Number(10.0), Value::Number(20.0),
-        ])]).unwrap();
+        let result =
+            builtin_sum(&[Value::Array(vec![Value::Number(10.0), Value::Number(20.0)])]).unwrap();
         assert_eq!(result, Value::Number(30.0));
     }
 
@@ -320,7 +346,12 @@ mod tests {
 
     #[test]
     fn count_values() {
-        let result = builtin_count(&[Value::Number(1.0), Value::Text("skip".into()), Value::Number(3.0)]).unwrap();
+        let result = builtin_count(&[
+            Value::Number(1.0),
+            Value::Text("skip".into()),
+            Value::Number(3.0),
+        ])
+        .unwrap();
         assert_eq!(result, Value::Number(2.0));
     }
 
@@ -334,7 +365,12 @@ mod tests {
 
     #[test]
     fn species_count() {
-        let vals = vec![Value::Number(1.0), Value::Number(2.0), Value::Number(1.0), Value::Number(3.0)];
+        let vals = vec![
+            Value::Number(1.0),
+            Value::Number(2.0),
+            Value::Number(1.0),
+            Value::Number(3.0),
+        ];
         let result = builtin_species(&vals).unwrap();
         assert_eq!(result, Value::Number(3.0));
     }
@@ -358,21 +394,30 @@ mod tests {
 
     #[test]
     fn abs_positive() {
-        assert_eq!(builtin_abs(&[Value::Number(-5.0)]).unwrap(), Value::Number(5.0));
+        assert_eq!(
+            builtin_abs(&[Value::Number(-5.0)]).unwrap(),
+            Value::Number(5.0)
+        );
     }
 
     #[test]
     fn if_true() {
-        let result = builtin_if(&[Value::Boolean(true), Value::Number(1.0), Value::Number(2.0)]).unwrap();
+        let result =
+            builtin_if(&[Value::Boolean(true), Value::Number(1.0), Value::Number(2.0)]).unwrap();
         assert_eq!(result, Value::Number(1.0));
     }
 
     #[test]
     fn evolve_returns_number() {
         let result = builtin_evolve(&[
-            Value::Array(vec![Value::Number(1.0), Value::Number(5.0), Value::Number(3.0)]),
+            Value::Array(vec![
+                Value::Number(1.0),
+                Value::Number(5.0),
+                Value::Number(3.0),
+            ]),
             Value::Number(10.0),
-        ]).unwrap();
+        ])
+        .unwrap();
         assert!(matches!(result, Value::Number(_)));
     }
 

@@ -7,5 +7,5 @@ pub mod range;
 pub mod tokenizer;
 
 pub use ast::Expr;
-pub use evaluator::{Value, DataContext, evaluate};
+pub use evaluator::{evaluate, DataContext, Value};
 pub use parser::Parser;

@@ -1,6 +1,5 @@
 /// Range parsing and representation.
 /// Supports A1:A10, B:B, $A$1:$C$5, etc.
-
 use crate::cellref::CellRef;
 
 /// A cell range, either two explicit cell references or a full column range.
@@ -59,8 +58,7 @@ impl Range {
                 let min_col = start.col.min(end.col);
                 let max_col = start.col.max(end.col);
                 Box::new(
-                    (min_row..=max_row)
-                        .flat_map(move |r| (min_col..=max_col).map(move |c| (r, c))),
+                    (min_row..=max_row).flat_map(move |r| (min_col..=max_col).map(move |c| (r, c))),
                 )
             }
             Range::ColRange { start_col, end_col } => {
@@ -100,13 +98,25 @@ mod tests {
     #[test]
     fn parse_col_range() {
         let r = Range::parse("B:B").unwrap();
-        assert!(matches!(r, Range::ColRange { start_col: 1, end_col: 1 }));
+        assert!(matches!(
+            r,
+            Range::ColRange {
+                start_col: 1,
+                end_col: 1
+            }
+        ));
     }
 
     #[test]
     fn parse_multi_col_range() {
         let r = Range::parse("B:D").unwrap();
-        assert!(matches!(r, Range::ColRange { start_col: 1, end_col: 3 }));
+        assert!(matches!(
+            r,
+            Range::ColRange {
+                start_col: 1,
+                end_col: 3
+            }
+        ));
     }
 
     #[test]

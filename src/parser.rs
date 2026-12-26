@@ -1,8 +1,7 @@
 /// Formula parser — parses tokens into an AST.
 /// Recursive descent parser with operator precedence.
-
 use crate::ast::{BinOp, Expr, UnaryOp};
-use crate::tokenizer::{Token, tokenize};
+use crate::tokenizer::{tokenize, Token};
 
 pub struct Parser {
     tokens: Vec<Token>,
@@ -40,7 +39,11 @@ impl Parser {
     pub fn parse_formula(input: &str) -> Result<Expr, String> {
         let trimmed = input.trim();
         // Strip leading =
-        let formula = if trimmed.starts_with('=') { &trimmed[1..] } else { trimmed };
+        let formula = if trimmed.starts_with('=') {
+            &trimmed[1..]
+        } else {
+            trimmed
+        };
         let tokens = tokenize(formula)?;
         let mut parser = Parser::new(tokens);
         let expr = parser.parse_comparison()?;
@@ -183,7 +186,8 @@ impl Parser {
             Token::Range(r) => Ok(Expr::Range(r)),
             Token::LParen => {
                 let expr = self.parse_comparison()?;
-                self.expect(&Token::RParen).map_err(|e| format!("{} (expected closing paren)", e))?;
+                self.expect(&Token::RParen)
+                    .map_err(|e| format!("{} (expected closing paren)", e))?;
                 Ok(expr)
             }
             Token::Ident(name) => {
@@ -198,7 +202,8 @@ impl Parser {
                             args.push(self.parse_comparison()?);
                         }
                     }
-                    self.expect(&Token::RParen).map_err(|e| format!("{} (in function {})", e, name))?;
+                    self.expect(&Token::RParen)
+                        .map_err(|e| format!("{} (in function {})", e, name))?;
                     Ok(Expr::FunctionCall { name, args })
                 } else {
                     // Boolean literals
@@ -292,7 +297,13 @@ mod tests {
     #[test]
     fn parse_unary_negate() {
         let expr = Parser::parse_formula("-5").unwrap();
-        assert!(matches!(expr, Expr::UnaryOp { op: UnaryOp::Negate, .. }));
+        assert!(matches!(
+            expr,
+            Expr::UnaryOp {
+                op: UnaryOp::Negate,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -310,7 +321,10 @@ mod tests {
     #[test]
     fn parse_boolean() {
         assert_eq!(Parser::parse_formula("TRUE").unwrap(), Expr::Boolean(true));
-        assert_eq!(Parser::parse_formula("FALSE").unwrap(), Expr::Boolean(false));
+        assert_eq!(
+            Parser::parse_formula("FALSE").unwrap(),
+            Expr::Boolean(false)
+        );
     }
 
     #[test]

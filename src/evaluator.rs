@@ -1,5 +1,4 @@
 /// Evaluator — evaluates parsed formulas against a data context.
-
 use crate::ast::{BinOp, Expr, UnaryOp};
 use crate::builtins::eval_builtin;
 use std::collections::HashMap;
@@ -40,7 +39,10 @@ pub fn evaluate(expr: &Expr, ctx: &DataContext) -> Result<Value, String> {
             let rval = evaluate(right, ctx)?;
             eval_binary(*op, lval, rval)
         }
-        Expr::UnaryOp { op: UnaryOp::Negate, operand } => {
+        Expr::UnaryOp {
+            op: UnaryOp::Negate,
+            operand,
+        } => {
             let val = evaluate(operand, ctx)?;
             match val {
                 Value::Number(n) => Ok(Value::Number(-n)),
@@ -55,10 +57,8 @@ pub fn evaluate(expr: &Expr, ctx: &DataContext) -> Result<Value, String> {
             }
         }
         Expr::FunctionCall { name, args } => {
-            let evaluated: Result<Vec<Value>, String> = args
-                .iter()
-                .map(|a| evaluate(a, ctx))
-                .collect();
+            let evaluated: Result<Vec<Value>, String> =
+                args.iter().map(|a| evaluate(a, ctx)).collect();
             eval_builtin(name, &evaluated?)
         }
     }
@@ -69,7 +69,9 @@ fn to_number(v: &Value) -> Result<f64, String> {
         Value::Number(n) => Ok(*n),
         Value::Boolean(b) => Ok(if *b { 1.0 } else { 0.0 }),
         Value::Null => Ok(0.0),
-        Value::Text(s) => s.parse::<f64>().map_err(|_| format!("Cannot convert '{}' to number", s)),
+        Value::Text(s) => s
+            .parse::<f64>()
+            .map_err(|_| format!("Cannot convert '{}' to number", s)),
         Value::Error(e) => Err(e.clone()),
         Value::Array(_) => Err("Cannot convert array to number".into()),
     }
@@ -149,7 +151,13 @@ fn value_to_string(v: &Value) -> String {
     match v {
         Value::Number(n) => format!("{}", n),
         Value::Text(s) => s.clone(),
-        Value::Boolean(b) => if *b { "TRUE".into() } else { "FALSE".into() },
+        Value::Boolean(b) => {
+            if *b {
+                "TRUE".into()
+            } else {
+                "FALSE".into()
+            }
+        }
         Value::Null => String::new(),
         Value::Error(e) => format!("#ERR: {}", e),
         Value::Array(arr) => {
@@ -200,7 +208,10 @@ mod tests {
     #[test]
     fn eval_concat() {
         let ctx = DataContext::new();
-        assert_eq!(eval_str("\"hello\"&\" world\"", &ctx).unwrap(), Value::Text("hello world".into()));
+        assert_eq!(
+            eval_str("\"hello\"&\" world\"", &ctx).unwrap(),
+            Value::Text("hello world".into())
+        );
     }
 
     #[test]
