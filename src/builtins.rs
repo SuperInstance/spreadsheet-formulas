@@ -20,6 +20,7 @@ pub fn eval_builtin(name: &str, args: &[Value]) -> Result<Value, String> {
         "SQRT" => builtin_sqrt(args),
         "POW" | "POWER" => builtin_pow(args),
         "LOG" => builtin_log(args),
+        "LN" => builtin_ln(args),
         "IF" => builtin_if(args),
         _ => Err(format!("Unknown function: {}", name)),
     }
@@ -147,7 +148,7 @@ fn builtin_log(args: &[Value]) -> Result<Value, String> {
                     return Err("LOG base must be a number".into());
                 }
             } else {
-                std::f64::consts::E
+                10.0
             };
             if *n <= 0.0 || base <= 0.0 || base == 1.0 {
                 return Err("LOG: invalid arguments".into());
@@ -155,6 +156,14 @@ fn builtin_log(args: &[Value]) -> Result<Value, String> {
             Ok(Value::Number(n.log(base)))
         }
         _ => Err("LOG requires a number".into()),
+    }
+}
+
+/// Natural logarithm.
+fn builtin_ln(args: &[Value]) -> Result<Value, String> {
+    match args {
+        [Value::Number(n)] if *n > 0.0 => Ok(Value::Number(n.ln())),
+        _ => Err("LN takes one positive number".into()),
     }
 }
 
@@ -180,14 +189,23 @@ fn builtin_if(args: &[Value]) -> Result<Value, String> {
 
 /// EVOLVE(range, generations) — simulates evolutionary optimization over data.
 /// Returns the best value found after the specified number of generations.
+const MAX_GENERATIONS: f64 = 100_000.0;
+
+/// Takes the largest value and adds 1% of it (at least 0.001) once per
+/// generation. It is a growth formula, not a search.
 fn builtin_evolve(args: &[Value]) -> Result<Value, String> {
     if args.len() != 2 {
         return Err("EVOLVE takes exactly 2 arguments: EVOLVE(range, generations)".into());
     }
     let nums = collect_numbers(&[args[0].clone()])?;
     let generations = match &args[1] {
-        Value::Number(n) => *n as usize,
-        _ => return Err("EVOLVE: generations must be a number".into()),
+        Value::Number(n) if (0.0..=MAX_GENERATIONS).contains(n) => *n as usize,
+        _ => {
+            return Err(format!(
+                "EVOLVE: generations must be a number from 0 to {}",
+                MAX_GENERATIONS
+            ))
+        }
     };
     if nums.is_empty() {
         return Err("EVOLVE: no data in range".into());
@@ -230,14 +248,24 @@ fn builtin_species(args: &[Value]) -> Result<Value, String> {
         return Ok(Value::Number(0.0));
     }
     // Count unique values (rounded to handle float comparison)
-    let mut rounded: Vec<i64> = nums.iter().map(|n| (n * 1000.0).round() as i64).collect();
-    rounded.sort();
+    let mut rounded: Vec<u64> = nums.iter().map(|&n| rounded_key(n, 1000.0)).collect();
+    rounded.sort_unstable();
     rounded.dedup();
     Ok(Value::Number(rounded.len() as f64))
 }
 
-/// EXHAUSTIVE(range) — performs exhaustive enumeration of all combinations.
-/// Returns the count of unique value combinations found.
+/// A number rounded to `1/scale`, as a key that keeps large values apart.
+fn rounded_key(n: f64, scale: f64) -> u64 {
+    let scaled = n * scale;
+    let rounded = if scaled.is_finite() {
+        scaled.round() / scale
+    } else {
+        n
+    };
+    // Adding zero turns -0.0 into 0.0.
+    (rounded + 0.0).to_bits()
+}
+
 fn builtin_exhaustive(args: &[Value]) -> Result<Value, String> {
     let nums = collect_numbers(args)?;
     if nums.is_empty() {
@@ -247,7 +275,8 @@ fn builtin_exhaustive(args: &[Value]) -> Result<Value, String> {
     let mut sorted = nums.clone();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     sorted.dedup();
-    let combinations = 2usize.pow(sorted.len() as u32);
+    // 2^20 is already past the cap.
+    let combinations = 1usize << sorted.len().min(20);
     Ok(Value::Number(combinations.min(1_000_000) as f64))
 }
 
@@ -259,9 +288,9 @@ fn builtin_entropy(args: &[Value]) -> Result<Value, String> {
     }
     // Bin values and compute Shannon entropy
     let total = nums.len() as f64;
-    let mut counts: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
+    let mut counts: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
     for &n in &nums {
-        let bin = (n * 100.0).round() as i64;
+        let bin = rounded_key(n, 100.0);
         *counts.entry(bin).or_insert(0) += 1;
     }
     let entropy: f64 = counts
@@ -284,6 +313,9 @@ fn builtin_pareto(args: &[Value]) -> Result<Value, String> {
     // For 1D: Pareto front = values that are local maxima
     let max_val = nums.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let avg: f64 = nums.iter().sum::<f64>() / nums.len() as f64;
+    if !avg.is_finite() {
+        return Err("PARETO: values are too large".into());
+    }
     let threshold = avg + (max_val - avg) * 0.5;
     let count = nums.iter().filter(|&&n| n >= threshold).count();
     Ok(Value::Number(count as f64))
@@ -313,11 +345,17 @@ fn builtin_correlate(args: &[Value]) -> Result<Value, String> {
         var_x += dx * dx;
         var_y += dy * dy;
     }
-    let denom = (var_x * var_y).sqrt();
-    if denom == 0.0 {
-        return Ok(Value::Number(0.0));
+    // Equal values have no correlation to report, whatever rounding says.
+    let flat = |v: &[f64]| v.iter().all(|&a| a == v[0]);
+    let denom = var_x.sqrt() * var_y.sqrt();
+    if flat(&x) || flat(&y) || denom == 0.0 {
+        return Err("CORRELATE: undefined when one range does not vary".into());
     }
-    Ok(Value::Number(cov / denom))
+    let r = cov / denom;
+    if !r.is_finite() {
+        return Err("CORRELATE: values are too large".into());
+    }
+    Ok(Value::Number(r.clamp(-1.0, 1.0)))
 }
 
 #[cfg(test)]

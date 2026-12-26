@@ -50,23 +50,40 @@ impl Range {
     }
 
     /// Iterate over all (row, col) pairs in this range.
+    /// Whether the cell at `(row, col)` lies inside this range.
+    pub fn contains(&self, row: usize, col: usize) -> bool {
+        let (rows, cols) = self.bounds();
+        rows.contains(&row) && cols.contains(&col)
+    }
+
+    /// The rows and columns covered. A column range covers every row.
+    pub fn bounds(
+        &self,
+    ) -> (
+        std::ops::RangeInclusive<usize>,
+        std::ops::RangeInclusive<usize>,
+    ) {
+        match self {
+            Range::CellRange { start, end } => (
+                start.row.min(end.row)..=start.row.max(end.row),
+                start.col.min(end.col)..=start.col.max(end.col),
+            ),
+            Range::ColRange { start_col, end_col } => (
+                0..=usize::MAX,
+                *start_col.min(end_col)..=*start_col.max(end_col),
+            ),
+        }
+    }
+
+    /// Every `(row, col)` of a cell range, row by row. A column range has no
+    /// fixed set of cells, so it yields none; evaluation reads it from the data.
     pub fn iter_cells(&self) -> Box<dyn Iterator<Item = (usize, usize)> + '_> {
         match self {
-            Range::CellRange { start, end } => {
-                let min_row = start.row.min(end.row);
-                let max_row = start.row.max(end.row);
-                let min_col = start.col.min(end.col);
-                let max_col = start.col.max(end.col);
-                Box::new(
-                    (min_row..=max_row).flat_map(move |r| (min_col..=max_col).map(move |c| (r, c))),
-                )
+            Range::CellRange { .. } => {
+                let (rows, cols) = self.bounds();
+                Box::new(rows.flat_map(move |r| cols.clone().map(move |c| (r, c))))
             }
-            Range::ColRange { start_col, end_col } => {
-                // Column ranges are unbounded; iterate col pairs only
-                let min = *start_col.min(end_col);
-                let max = *start_col.max(end_col);
-                Box::new((min..=max).map(|c| (0usize, c)))
-            }
+            Range::ColRange { .. } => Box::new(std::iter::empty()),
         }
     }
 }

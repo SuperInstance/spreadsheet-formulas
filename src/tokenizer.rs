@@ -66,6 +66,19 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 num_str.push(chars[i]);
                 i += 1;
             }
+            // An exponent: e or E, an optional sign, then at least one digit.
+            if matches!(chars.get(i), Some('e' | 'E')) {
+                let sign = usize::from(matches!(chars.get(i + 1), Some('+' | '-')));
+                if chars.get(i + 1 + sign).is_some_and(char::is_ascii_digit) {
+                    let end = i + 1 + sign;
+                    num_str.extend(&chars[i..end]);
+                    i = end;
+                    while i < chars.len() && chars[i].is_ascii_digit() {
+                        num_str.push(chars[i]);
+                        i += 1;
+                    }
+                }
+            }
             let val: f64 = num_str
                 .parse()
                 .map_err(|_| format!("Invalid number: {}", num_str))?;
@@ -82,6 +95,11 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             }
             if c == '>' && i + 1 < chars.len() && chars[i + 1] == '=' {
                 tokens.push(Token::Gte);
+                i += 2;
+                continue;
+            }
+            if c == '<' && chars.get(i + 1) == Some(&'>') {
+                tokens.push(Token::Neq);
                 i += 2;
                 continue;
             }

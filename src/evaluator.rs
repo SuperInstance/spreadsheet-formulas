@@ -1,6 +1,7 @@
 /// Evaluator — evaluates parsed formulas against a data context.
 use crate::ast::{BinOp, Expr, UnaryOp};
 use crate::builtins::eval_builtin;
+use crate::range::Range;
 use std::collections::HashMap;
 
 /// A cell value in the spreadsheet.
@@ -19,6 +20,67 @@ pub type DataContext = HashMap<(usize, usize), Value>;
 
 /// Evaluate an expression against a data context.
 pub fn evaluate(expr: &Expr, ctx: &DataContext) -> Result<Value, String> {
+    finite(evaluate_node(expr, ctx)?)
+}
+
+/// Infinity and NaN are errors, not values.
+fn finite(value: Value) -> Result<Value, String> {
+    match value {
+        Value::Number(n) if !n.is_finite() => Err("Result is not a finite number".into()),
+        other => Ok(other),
+    }
+}
+
+/// A stored cell and where it is.
+type Cell = ((usize, usize), Value);
+
+/// Where a range holds numbers, and its size if it has a fixed one.
+type Shape = (Vec<(usize, usize)>, Option<(usize, usize)>);
+
+/// The stored cells inside a range, row by row. The work is bounded by the
+/// number of stored cells, however large the range.
+fn cells_in(range: &Range, ctx: &DataContext) -> Result<Vec<Cell>, String> {
+    let mut cells: Vec<_> = ctx
+        .iter()
+        .filter(|(&(r, c), _)| range.contains(r, c))
+        .map(|(&at, value)| (at, value.clone()))
+        .collect();
+    cells.sort_by_key(|(at, _)| *at);
+    for (_, value) in &cells {
+        match value {
+            Value::Error(e) => return Err(e.clone()),
+            other => finite(other.clone())?,
+        };
+    }
+    Ok(cells)
+}
+
+/// CORRELATE pairs values by position, so both ranges must hold numbers in the
+/// same places.
+fn check_pairs(args: &[Expr], ctx: &DataContext) -> Result<(), String> {
+    let [Expr::Range(x), Expr::Range(y)] = args else {
+        return Err("CORRELATE takes exactly 2 ranges".into());
+    };
+    let shape = |range: &Range| -> Result<Shape, String> {
+        let (rows, cols) = range.bounds();
+        let places = cells_in(range, ctx)?
+            .iter()
+            .filter(|(_, v)| matches!(v, Value::Number(_)))
+            .map(|&((r, c), _)| (r - rows.start(), c - cols.start()))
+            .collect();
+        let size = match range {
+            Range::CellRange { .. } => Some((rows.end() - rows.start(), cols.end() - cols.start())),
+            Range::ColRange { .. } => None,
+        };
+        Ok((places, size))
+    };
+    if shape(x)? != shape(y)? {
+        return Err("CORRELATE: ranges must match and have numbers in the same places".into());
+    }
+    Ok(())
+}
+
+fn evaluate_node(expr: &Expr, ctx: &DataContext) -> Result<Value, String> {
     match expr {
         Expr::Number(n) => Ok(Value::Number(*n)),
         Expr::String(s) => Ok(Value::Text(s.clone())),
@@ -27,13 +89,9 @@ pub fn evaluate(expr: &Expr, ctx: &DataContext) -> Result<Value, String> {
             let key = (cell.row, cell.col);
             Ok(ctx.get(&key).cloned().unwrap_or(Value::Number(0.0)))
         }
-        Expr::Range(range) => {
-            let values: Vec<Value> = range
-                .iter_cells()
-                .filter_map(|(r, c)| ctx.get(&(r, c)).cloned())
-                .collect();
-            Ok(Value::Array(values))
-        }
+        Expr::Range(range) => Ok(Value::Array(
+            cells_in(range, ctx)?.into_iter().map(|(_, v)| v).collect(),
+        )),
         Expr::BinaryOp { op, left, right } => {
             let lval = evaluate(left, ctx)?;
             let rval = evaluate(right, ctx)?;
@@ -57,6 +115,24 @@ pub fn evaluate(expr: &Expr, ctx: &DataContext) -> Result<Value, String> {
             }
         }
         Expr::FunctionCall { name, args } => {
+            // IF evaluates only the branch it takes.
+            if name == "IF" {
+                if !(2..=3).contains(&args.len()) {
+                    return Err("IF takes 2 or 3 arguments".into());
+                }
+                let taken = match evaluate(&args[0], ctx)? {
+                    Value::Boolean(b) => b,
+                    Value::Number(n) => n != 0.0,
+                    _ => return Err("IF condition must be boolean or number".into()),
+                };
+                return match args.get(if taken { 1 } else { 2 }) {
+                    Some(branch) => evaluate(branch, ctx),
+                    None => Ok(Value::Boolean(false)),
+                };
+            }
+            if name == "CORRELATE" {
+                check_pairs(args, ctx)?;
+            }
             let evaluated: Result<Vec<Value>, String> =
                 args.iter().map(|a| evaluate(a, ctx)).collect();
             eval_builtin(name, &evaluated?)

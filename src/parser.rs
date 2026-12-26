@@ -3,14 +3,24 @@
 use crate::ast::{BinOp, Expr, UnaryOp};
 use crate::tokenizer::{tokenize, Token};
 
+/// Most tokens one formula may hold. This also bounds the depth of the tree.
+pub const MAX_TOKENS: usize = 1024;
+/// Most levels of brackets, function calls and minus signs inside each other.
+pub const MAX_NESTING: usize = 64;
+
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    depth: usize,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
-        Parser { tokens, pos: 0 }
+        Parser {
+            tokens,
+            pos: 0,
+            depth: 0,
+        }
     }
 
     fn peek(&self) -> Option<&Token> {
@@ -39,12 +49,11 @@ impl Parser {
     pub fn parse_formula(input: &str) -> Result<Expr, String> {
         let trimmed = input.trim();
         // Strip leading =
-        let formula = if trimmed.starts_with('=') {
-            &trimmed[1..]
-        } else {
-            trimmed
-        };
+        let formula = trimmed.strip_prefix('=').unwrap_or(trimmed);
         let tokens = tokenize(formula)?;
+        if tokens.len() > MAX_TOKENS {
+            return Err(format!("Formula is longer than {} tokens", MAX_TOKENS));
+        }
         let mut parser = Parser::new(tokens);
         let expr = parser.parse_comparison()?;
         if parser.pos < parser.tokens.len() {
@@ -142,11 +151,12 @@ impl Parser {
         Ok(left)
     }
 
+    /// `^` groups left to right, as in Excel: 2^3^2 is 64.
     fn parse_power(&mut self) -> Result<Expr, String> {
         let mut left = self.parse_unary()?;
-        if matches!(self.peek(), Some(Token::Caret)) {
+        while matches!(self.peek(), Some(Token::Caret)) {
             self.advance();
-            let right = self.parse_unary()?; // right-associative would recurse parse_power
+            let right = self.parse_unary()?;
             left = Expr::BinaryOp {
                 op: BinOp::Pow,
                 left: Box::new(left),
@@ -156,16 +166,23 @@ impl Parser {
         Ok(left)
     }
 
+    /// Every recursion of the parser passes through here, so the limit is here.
     fn parse_unary(&mut self) -> Result<Expr, String> {
-        if matches!(self.peek(), Some(Token::Minus)) {
+        if self.depth > MAX_NESTING {
+            return Err(format!("Formula is nested more than {} deep", MAX_NESTING));
+        }
+        self.depth += 1;
+        let result = if matches!(self.peek(), Some(Token::Minus)) {
             self.advance();
-            let operand = self.parse_unary()?;
-            return Ok(Expr::UnaryOp {
+            self.parse_unary().map(|operand| Expr::UnaryOp {
                 op: UnaryOp::Negate,
                 operand: Box::new(operand),
-            });
-        }
-        self.parse_percent()
+            })
+        } else {
+            self.parse_percent()
+        };
+        self.depth -= 1;
+        result
     }
 
     fn parse_percent(&mut self) -> Result<Expr, String> {

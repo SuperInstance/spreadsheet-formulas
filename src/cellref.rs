@@ -88,7 +88,7 @@ impl CellRef {
             if self.abs_col { "$" } else { "" },
             index_to_col_letters(self.col),
             if self.abs_row { "$" } else { "" },
-            self.row + 1,
+            self.row.saturating_add(1),
         )
     }
 }
@@ -106,12 +106,13 @@ pub fn col_letters_to_index(letters: &str) -> Option<usize> {
         if !c.is_ascii_alphabetic() {
             return None;
         }
-        index = index * 26 + (c.to_ascii_uppercase() as usize - 'A' as usize + 1);
+        let digit = c.to_ascii_uppercase() as usize - 'A' as usize + 1;
+        index = index.checked_mul(26)?.checked_add(digit)?;
     }
-    Some(index - 1)
+    // No letters is not a column.
+    index.checked_sub(1)
 }
 
-/// Convert 0-indexed column to letters.
 pub fn index_to_col_letters(mut index: usize) -> String {
     let mut result = String::new();
     loop {
